@@ -8,12 +8,15 @@ into a zero-internet, zero-cell, £0-token-cost remote command & deployment link
   - `@deus ask <question>`      -> Live £0 M2 Max Studio AI inference + SHA-256 receipt
   - `@deus spawn <sic> <task>`  -> Confined JIT SIC/Codon micro-agent + SHA-256 receipt
   - `@deus apex <fault_code>`   -> Zero-signal underground lift motor-room fault & 45m heartbeat
+  - `@deus pay <subcmd>`        -> Non-custodial Deus Pay quotes, vouchers, proofs & Merkle audit
+  - `@deus codon <subcmd>`      -> Precompiled 100-Codon lookup, single-codon & solution-pack beams
   - `@deus beam <artifact>`     -> Self-healing LZMA + Luby-Transform Fountain file transfer
 
 Security:
   - Every command requires a compact 8-hex-char HMAC-SHA256 tag (prevents strangers on public
     EU_868 LongFast channels from commanding your Studio).
-  - Read-only / local compute only (R05 Consequence Gate: zero emails, zero payments, zero shell).
+  - Read-only / local compute & non-custodial voucher/invoice software only (R05 Consequence Gate:
+    zero emails, zero outbound fund execution, zero shell).
 
 Powered by Deus Intus — Awaken the Power Within.
 """
@@ -39,6 +42,7 @@ from lora_codec import (
     encode_fountain_frames,
     pack_compact_text,
 )
+from mesh_pay_codons import MeshCodonCatalog, MeshPayRouter, VOUCHER_SAFE_RE
 
 ROOT = pathlib.Path(os.environ.get("DEUS_ROOT") or pathlib.Path(__file__).resolve().parents[2])
 FOUNDER_MCP = ROOT / "tools" / "founder-mcp"
@@ -50,6 +54,10 @@ BEAMABLE_ARTIFACTS: Dict[str, pathlib.Path] = {
     "marketplace": ROOT / "03-Apps/flagship-website/src/data/marketplace-catalogue.json",
     "blueprint-search": ROOT / "tools/founder-mcp/src/blueprint-search.js",
     "snap-and-solve": ROOT / "03-Apps/snap-and-solve-uos/SnapAndSolve-UOS.html",
+    "deus-pay": ROOT / "02-Platform/deus-pay/deus_pay.py",
+    "win-x": ROOT / "02-Platform/deus-pay/win_x.py",
+    "deus-credits": ROOT / "02-Platform/deus-pay/deus_credits.py",
+    "codons-100": ROOT / "08-Operations/codon-genome/modules/deus_canonical_100_codons.py",
 }
 
 
@@ -106,11 +114,27 @@ def _local_ai_compact(prompt: str, model: str = "deus-fast") -> str:
 class DeusMeshtasticAgent:
     """Processes authenticated Meshtastic LoRa packets against live local Studio capabilities."""
 
-    def __init__(self, hmac_secret: bytes, node_id: str = "!deus0001") -> None:
+    def __init__(
+        self,
+        hmac_secret: bytes,
+        node_id: str = "!deus0001",
+        pay_db_path: Optional[pathlib.Path] = None,
+        credits_db_path: Optional[pathlib.Path] = None,
+        merchant: Optional[object] = None,
+        paypal_handle: Optional[str] = None,
+    ) -> None:
         self.hmac_secret = hmac_secret
         self.node_id = node_id
         self._msg_seq = 1
         self.audit_log: List[dict] = []
+        self.pay_router = MeshPayRouter(
+            hmac_secret=hmac_secret,
+            pay_db_path=pay_db_path,
+            credits_db_path=credits_db_path,
+            merchant=merchant,  # type: ignore[arg-type]
+            paypal_handle=paypal_handle,
+        )
+        self.codon_catalog = MeshCodonCatalog()
 
     def _next_msg_id(self) -> int:
         mid = self._msg_seq
@@ -129,13 +153,26 @@ class DeusMeshtasticAgent:
         # Strip optional @deus prefix
         body = re.sub(r"^@deus\s+", "", body, flags=re.I).strip()
         # Block shell metacharacters (R05 defence in depth — no shell commands over radio)
-        if re.search(r"[;&|`$<>]", body):
+        # Note: pipe '|' is strictly permitted ONLY inside schema-validated `pay verify DPAY|...` vouchers.
+        if re.search(r"[;&`$<>]", body):
             self.audit_log.append({"sender": sender_id, "decision": "INJECTION_DENIED"})
             return {"ok": False, "error": "INVALID_CHARS", "text_reply": pack_compact_text("DENIED: unsafe chars"), "binary_frames": []}
 
         parts = body.split(None, 1)
         cmd = parts[0].lower() if parts else ""
         arg = parts[1].strip() if len(parts) > 1 else ""
+
+        if "|" in body:
+            v_parts = arg.split(None, 1)
+            is_valid_voucher_verify = (
+                cmd == "pay"
+                and len(v_parts) == 2
+                and v_parts[0].lower() == "verify"
+                and bool(VOUCHER_SAFE_RE.fullmatch(v_parts[1].strip()))
+            )
+            if not is_valid_voucher_verify:
+                self.audit_log.append({"sender": sender_id, "decision": "INJECTION_DENIED"})
+                return {"ok": False, "error": "INVALID_CHARS", "text_reply": pack_compact_text("DENIED: unsafe chars"), "binary_frames": []}
 
         if cmd == "status":
             sc_path = ROOT / "08-Operations/benchmarks/deus-agent/latest-scorecard.json"
@@ -205,6 +242,22 @@ class DeusMeshtasticAgent:
             reply = f"APEX {code}: {info['fault_name'][:52]} | Fix: {info['fix_procedure'][0][:70]}"
             return self._ok(sender_id, cmd, reply)
 
+        if cmd == "pay":
+            reply = self.pay_router.handle(sender_id, arg)
+            return self._ok(sender_id, cmd, reply)
+
+        if cmd == "codon":
+            out = self.codon_catalog.handle(arg, self._next_msg_id)
+            out["cmd"] = cmd
+            self.audit_log.append({
+                "sender": sender_id,
+                "cmd": cmd,
+                "decision": "ALLOW",
+                "reply_bytes": len(out["text_reply"]),
+                "frames": len(out.get("binary_frames") or []),
+            })
+            return out
+
         if cmd == "beam":
             key = arg.lower().strip()
             path = BEAMABLE_ARTIFACTS.get(key)
@@ -223,7 +276,7 @@ class DeusMeshtasticAgent:
                 "beam_meta": {k: v for k, v in pkg.items() if k != "frames"},
             }
 
-        return self._ok(sender_id, "help", "DEUS LoRa: status | search <q> | ask <q> | spawn <sic> <q> | apex <code|hb> | beam <name>")
+        return self._ok(sender_id, "help", "DEUS LoRa: status | search | ask | spawn | apex | pay | codon | beam")
 
     def _ok(self, sender: str, cmd: str, reply_str: str) -> Dict[str, object]:
         packed = pack_compact_text(reply_str, MAX_TEXT_MSG)
