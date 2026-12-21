@@ -22,7 +22,7 @@ pip install -r requirements.txt   # required only for live radio (--hardware)
 ## 3. Configure (environment)
 ```bash
 export DEUS_MESHTASTIC_SECRET="<shared key, minimum 16 chars>"   # HMAC command auth - never commit
-export DEUS_GATEWAY_URL="http://127.0.0.1:8010"                  # optional; local Deus model gateway (default)
+export DEUS_GATEWAY_URL="http://127.0.0.1:<port>"                # optional; OpenAI-compatible local model gateway
 export DEUS_PAYPAL_ME_HANDLE="<your-paypal-me-handle>"           # optional; enables `@deus pay drink [gbp]`
 # The gateway token is read at runtime from ~/.deus/model-gateway-key or ~/.agent-dm/.env
 # Optional Composio PayPal S2S draft invoicing: run `composio link paypal`
@@ -51,4 +51,4 @@ HMAC-signed, form `#<8-hex-tag> @deus <cmd>`:
 UK operation uses the Meshtastic `EU_868` preset. The bridge is **read-only / local compute**: shell metacharacters are blocked, and there are **no payments or outbound email over radio** (R05 consequence gate).
 
 ---
-> **Note on tests.** `test_meshtastic_suite.py` is the full **on-Studio** empirical proof: it reads live estate artifacts and calls the local model gateway (`:8010`), so it only passes on the Studio. CI runs `test_ci_portable.py` — the self-contained subset (fountain codec round-trip under 25% simulated loss, MTU compliance, HMAC auth).
+> **Note on tests.** `test_meshtastic_suite.py` is the full **host** empirical proof: it reads local artifacts and calls an OpenAI-compatible local model gateway. CI runs `test_ci_portable.py` — the self-contained subset (fountain codec round-trip under 25% simulated loss, MTU compliance, replay-resistant HMAC auth, standalone fallback).

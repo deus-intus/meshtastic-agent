@@ -7,7 +7,7 @@ Proves empirically over strict 233-byte Meshtastic MTU + lossy multi-hop simulat
   3. Live <21ms `@deus search` Blueprint lookup over 1 LoRa packet
   4. LIVE £0 M2 Max Studio AI inference (`@deus ask`) over 1 LoRa packet + SHA-256 receipt
   5. Confined JIT micro-agent spawn (`@deus spawn 43320 ...`) over 1 LoRa packet
-  6. Zero-signal underground Apex Lifts fault triage + BS 7255 45-min heartbeat over LoRa
+  6. Optional field-controller fault triage + 45-min lone-worker heartbeat over LoRa (standalone fallback included)
   7. Security: unsigned stranger packet & shell-injection packet hard-denied
   8. Fountain-code self-healing transfer of 1-Agent+1-MCP Client SDK Kit under 30% packet loss
   9. Fountain-code self-healing transfer of Marketplace Catalogue + Governance Hook under 30% loss
@@ -47,14 +47,14 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         tmp_dir = pathlib.Path(self._tmp.name)
         self.merchant = MerchantProfile(
-            merchant_name="Deus Intus Ltd",
-            company_number="17209569",
-            registered_office="66 Paul Street, London, EC2A 4NA",
+            merchant_name="Example Sovereign Co Ltd",
+            company_number="00000000",
+            registered_office="1 Example Street, London, EC1A 1AA",
             vat_registered=False,
-            bank_account_name="Deus Intus Ltd",
-            sort_code="04-00-04",
-            account_number="12345678",
-            usdc_wallet_address="0xDe05000000000000000000000000000000001720",
+            bank_account_name="Example Sovereign Co Ltd",
+            sort_code="00-00-00",
+            account_number="00000000",
+            usdc_wallet_address="0x0000000000000000000000000000000000000001",
             usdc_network="base",
         )
         self.agent = DeusMeshtasticAgent(
@@ -62,7 +62,7 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
             pay_db_path=tmp_dir / "pay.sqlite3",
             credits_db_path=tmp_dir / "credits.sqlite3",
             merchant=self.merchant,
-            paypal_handle="deusintus",
+            paypal_handle="examplemerchant",
         )
 
     def tearDown(self) -> None:
@@ -87,10 +87,10 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
         self.assertLessEqual(len(res["text_reply"]), MAX_TEXT_MSG)
 
     def test_02_blueprint_search_single_lora_packet(self):
-        res = self._send_cmd("@deus search One Stop Sports club shops")
+        res = self._send_cmd("@deus search solar microgrid energy")
         self.assertTrue(res["ok"])
         txt = res["text_reply"].decode("utf-8")
-        self.assertIn("One Stop Sports", txt)
+        self.assertTrue("BP(" in txt or "SEARCH(" in txt, f"Unexpected search reply: {txt}")
         self.assertLessEqual(len(res["text_reply"]), MAX_TEXT_MSG)
 
     def test_03_live_local_ai_inference_over_lora(self):
@@ -111,11 +111,12 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
     def test_05_apex_underground_motor_room_fault_and_heartbeat(self):
         fault = self._send_cmd("@deus apex EVENT_004")
         self.assertTrue(fault["ok"])
-        self.assertIn("APEX EVENT_004", fault["text_reply"].decode("utf-8"))
+        ftxt = fault["text_reply"].decode("utf-8")
+        self.assertTrue("APEX EVENT_004" in ftxt or "FIELD(standalone):" in ftxt, f"Unexpected fault reply: {ftxt}")
 
         hb = self._send_cmd("@deus apex hb")
         self.assertTrue(hb["ok"])
-        self.assertIn("BS7255 45m", hb["text_reply"].decode("utf-8"))
+        self.assertIn("45m", hb["text_reply"].decode("utf-8"))
 
     def test_06_security_blocks_unsigned_stranger_and_shell_injection(self):
         stranger = self.agent.handle_text_packet("!stranger1", b"@deus status")
@@ -126,6 +127,20 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
         bad_sig = self.agent.handle_text_packet(FIELD_NODE, b"#deadbeef @deus status")
         self.assertFalse(bad_sig["ok"])
         self.assertEqual(bad_sig["error"], "AUTH_DENIED")
+
+        # Replay-attack protection: duplicate same-window packet must be REPLAY_DENIED
+        t0 = 1797800000.0
+        pkt = sign_command(SECRET, FIELD_NODE, "@deus status", now=t0).encode("utf-8")
+        ok1 = self.agent.handle_text_packet(FIELD_NODE, pkt, now=t0)
+        self.assertTrue(ok1["ok"])
+        rep = self.agent.handle_text_packet(FIELD_NODE, pkt, now=t0 + 5.0)
+        self.assertFalse(rep["ok"])
+        self.assertEqual(rep["error"], "REPLAY_DENIED")
+
+        # Expired epoch bucket (>4 min old) must be AUTH_DENIED
+        exp = self.agent.handle_text_packet(FIELD_NODE, pkt, now=t0 + 400.0)
+        self.assertFalse(exp["ok"])
+        self.assertEqual(exp["error"], "AUTH_DENIED")
 
         inj = self._send_cmd("@deus ask hello; rm -rf /")
         self.assertFalse(inj["ok"])
@@ -242,7 +257,7 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
             "meshtastic_mtu_text_bytes": MAX_TEXT_MSG,
             "cloud_cost_gbp": 0.0,
             "hardware_attached": False,
-            "transport_tested": "SimulatedLoRaMesh (strict 233B MTU + 25-30% random packet drop + out-of-order + duplicate hops) + Live M2 Max Studio AI (:8010) + Live Deus Pay + 100 Canonical Codons",
+            "transport_tested": "SimulatedLoRaMesh (strict 233B MTU + 25-30% random packet drop + out-of-order + duplicate hops) + Local Model Gateway + Deus Pay + Canonical Codons",
             "beams": beams,
         }
         PROOF_OUT.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -402,7 +417,7 @@ class TestDeusMeshtasticBridge(unittest.TestCase):
         # 3. Direct PayPal.me "Buy Me a Drink" + Composio PayPal status/draft bridge
         drink = self._send_cmd("@deus pay drink 5")
         self.assertTrue(drink["ok"])
-        self.assertIn("https://paypal.me/deusintus/5.00GBP", drink["text_reply"].decode("utf-8"))
+        self.assertIn("https://paypal.me/examplemerchant/5.00GBP", drink["text_reply"].decode("utf-8"))
 
         pp_st = self._send_cmd("@deus pay paypal status")
         self.assertTrue(pp_st["ok"])

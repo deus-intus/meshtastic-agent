@@ -5,7 +5,7 @@
   "meshtastic_mtu_text_bytes": 200,
   "cloud_cost_gbp": 0.0,
   "hardware_attached": false,
-  "transport_tested": "SimulatedLoRaMesh (strict 233B MTU + 25-30% random packet drop + out-of-order + duplicate hops) + Live M2 Max Studio AI (:8010) + Live Deus Pay + 100 Canonical Codons",
+  "transport_tested": "SimulatedLoRaMesh (strict 233B MTU + 25-30% random packet drop + out-of-order + duplicate hops) + Local Model Gateway + Deus Pay + Canonical Codons",
   "beams": [
     {
       "artifact": "top10",

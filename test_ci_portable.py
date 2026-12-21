@@ -69,16 +69,20 @@ class TestPortableCore(unittest.TestCase):
 
     def test_hmac_sign_and_verify(self) -> None:
         secret = b"ci-test-key-sixteen-plus-bytes"
-        signed = sign_command(secret, "!node1", "@deus status")
-        ok, body = verify_signed_command(secret, "!node1", signed)
+        t0 = 1797800000.0
+        signed = sign_command(secret, "!node1", "@deus status", now=t0)
+        ok, body, bucket, tag = verify_signed_command(secret, "!node1", signed, now=t0)
         self.assertTrue(ok)
         self.assertEqual(body, "@deus status")
-        bad, _ = verify_signed_command(secret, "!node1", "#deadbeef @deus status")
+        self.assertTrue(bucket > 0 and len(tag) == 8)
+        bad, _, _, _ = verify_signed_command(secret, "!node1", "#deadbeef @deus status", now=t0)
         self.assertFalse(bad)
+        expired, _, _, _ = verify_signed_command(secret, "!node1", signed, now=t0 + 400.0)
+        self.assertFalse(expired)
 
     def test_offline_mesh_voucher_and_paypal_drink_link(self) -> None:
         secret = b"ci-test-key-sixteen-plus-bytes"
-        raw = "DPAY|MSH-261216-ABC123|250.00GBP|base|0xDe050000..001720"
+        raw = "DPAY|MSH-261216-ABC123|250.00GBP|base|0x00000000..000001"
         signed = sign_mesh_voucher(secret, raw)
         self.assertLessEqual(len(signed.encode("utf-8")), MAX_TEXT_MSG)
         ok, info = verify_mesh_voucher(secret, signed)
@@ -89,23 +93,28 @@ class TestPortableCore(unittest.TestCase):
         ok_bad, _ = verify_mesh_voucher(secret, tampered)
         self.assertFalse(ok_bad)
 
-        self.assertEqual(build_paypal_drink_link("deusintus", "5"), "https://paypal.me/deusintus/5.00GBP")
+        self.assertEqual(build_paypal_drink_link("examplemerchant", "5"), "https://paypal.me/examplemerchant/5.00GBP")
         self.assertIsNone(build_paypal_drink_link("bad handle;rm -rf /"))
 
-        # Verify standalone agent handles voucher verify & drink commands cleanly and blocks pipe injection
-        agent = DeusMeshtasticAgent(hmac_secret=secret, paypal_handle="deusintus")
-        v_pkt = sign_command(secret, "!node1", f"@deus pay verify {signed}").encode("utf-8")
-        v_res = agent.handle_text_packet("!node1", v_pkt)
+        # Verify standalone agent handles voucher verify, replay rejection & drink commands cleanly
+        agent = DeusMeshtasticAgent(hmac_secret=secret, paypal_handle="examplemerchant")
+        t0 = 1797800000.0
+        v_pkt = sign_command(secret, "!node1", f"@deus pay verify {signed}", now=t0).encode("utf-8")
+        v_res = agent.handle_text_packet("!node1", v_pkt, now=t0)
         self.assertTrue(v_res["ok"])
         self.assertIn("VOUCHER OK", v_res["text_reply"].decode("utf-8"))
+        # Same packet replayed inside epoch bucket must be REPLAY_DENIED
+        v_rep = agent.handle_text_packet("!node1", v_pkt, now=t0 + 5.0)
+        self.assertFalse(v_rep["ok"])
+        self.assertEqual(v_rep["error"], "REPLAY_DENIED")
 
-        d_pkt = sign_command(secret, "!node1", "@deus pay drink 5").encode("utf-8")
-        d_res = agent.handle_text_packet("!node1", d_pkt)
+        d_pkt = sign_command(secret, "!node1", "@deus pay drink 5", now=t0).encode("utf-8")
+        d_res = agent.handle_text_packet("!node1", d_pkt, now=t0)
         self.assertTrue(d_res["ok"])
-        self.assertIn("https://paypal.me/deusintus/5.00GBP", d_res["text_reply"].decode("utf-8"))
+        self.assertIn("https://paypal.me/examplemerchant/5.00GBP", d_res["text_reply"].decode("utf-8"))
 
-        inj_pkt = sign_command(secret, "!node1", "@deus pay drink 5|id").encode("utf-8")
-        inj_res = agent.handle_text_packet("!node1", inj_pkt)
+        inj_pkt = sign_command(secret, "!node1", "@deus pay drink 5|id", now=t0).encode("utf-8")
+        inj_res = agent.handle_text_packet("!node1", inj_pkt, now=t0)
         self.assertFalse(inj_res["ok"])
         self.assertEqual(inj_res["error"], "INVALID_CHARS")
 

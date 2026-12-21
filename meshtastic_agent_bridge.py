@@ -61,21 +61,35 @@ BEAMABLE_ARTIFACTS: Dict[str, pathlib.Path] = {
 }
 
 
-def sign_command(secret: bytes, sender_id: str, cmd_text: str) -> str:
-    """Create a Meshtastic-compact signed command (`#<8-hex-hmac> <cmd>`)."""
-    mac = hmac.new(secret, f"{sender_id}:{cmd_text.strip()}".encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+def _epoch_bucket(now: Optional[float] = None, window_s: int = 120) -> int:
+    ts = time.time() if now is None else now
+    return int(ts // window_s)
+
+
+def sign_command(secret: bytes, sender_id: str, cmd_text: str, now: Optional[float] = None) -> str:
+    """Create a Meshtastic-compact replay-resistant signed command (`#<8-hex-hmac> <cmd>`)."""
+    bucket = _epoch_bucket(now)
+    mac = hmac.new(secret, f"{sender_id}:{bucket}:{cmd_text.strip()}".encode("utf-8"), hashlib.sha256).hexdigest()[:8]
     return f"#{mac} {cmd_text.strip()}"
 
 
-def verify_signed_command(secret: bytes, sender_id: str, raw_text: str) -> Tuple[bool, str]:
+def verify_signed_command(
+    secret: bytes,
+    sender_id: str,
+    raw_text: str,
+    now: Optional[float] = None,
+) -> Tuple[bool, str, int, str]:
+    """Verify compact HMAC bound to a 2-minute epoch bucket (accepts current & previous bucket)."""
     m = re.match(r"^#([0-9a-f]{8})\s+(.+)$", raw_text.strip(), re.S | re.I)
     if not m:
-        return False, ""
+        return False, "", 0, ""
     tag, body = m.group(1).lower(), m.group(2).strip()
-    expected = hmac.new(secret, f"{sender_id}:{body}".encode("utf-8"), hashlib.sha256).hexdigest()[:8]
-    if not hmac.compare_digest(tag, expected):
-        return False, ""
-    return True, body
+    cur_bucket = _epoch_bucket(now)
+    for bucket in (cur_bucket, cur_bucket - 1):
+        expected = hmac.new(secret, f"{sender_id}:{bucket}:{body}".encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+        if hmac.compare_digest(tag, expected):
+            return True, body, bucket, tag
+    return False, "", 0, ""
 
 
 def _load_gateway_token() -> str:
@@ -126,6 +140,7 @@ class DeusMeshtasticAgent:
         self.hmac_secret = hmac_secret
         self.node_id = node_id
         self._msg_seq = 1
+        self._seen_tags: Dict[Tuple[str, int, str], float] = {}
         self.audit_log: List[dict] = []
         self.pay_router = MeshPayRouter(
             hmac_secret=hmac_secret,
@@ -141,14 +156,22 @@ class DeusMeshtasticAgent:
         self._msg_seq = (self._msg_seq % 65000) + 1
         return mid
 
-    def handle_text_packet(self, sender_id: str, raw_bytes: bytes) -> Dict[str, object]:
+    def handle_text_packet(self, sender_id: str, raw_bytes: bytes, now: Optional[float] = None) -> Dict[str, object]:
         if len(raw_bytes) > MAX_BINARY_FRAME:
             return {"ok": False, "error": "MTU_EXCEEDED", "text_reply": None, "binary_frames": []}
         raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
-        ok_auth, body = verify_signed_command(self.hmac_secret, sender_id, raw_text)
+        ok_auth, body, bucket, tag = verify_signed_command(self.hmac_secret, sender_id, raw_text, now=now)
         if not ok_auth:
             self.audit_log.append({"sender": sender_id, "decision": "AUTH_DENIED"})
             return {"ok": False, "error": "AUTH_DENIED", "text_reply": None, "binary_frames": []}
+        # Prune stale replay entries (>10 min) and reject duplicate (sender, bucket, tag) packets
+        cur_ts = time.time() if now is None else now
+        self._seen_tags = {k: v for k, v in self._seen_tags.items() if cur_ts - v < 600}
+        replay_key = (sender_id, bucket, tag)
+        if replay_key in self._seen_tags:
+            self.audit_log.append({"sender": sender_id, "decision": "REPLAY_DENIED"})
+            return {"ok": False, "error": "REPLAY_DENIED", "text_reply": None, "binary_frames": []}
+        self._seen_tags[replay_key] = cur_ts
 
         # Strip optional @deus prefix
         body = re.sub(r"^@deus\s+", "", body, flags=re.I).strip()
@@ -186,6 +209,8 @@ class DeusMeshtasticAgent:
         if cmd == "search":
             if len(arg) < 2:
                 return self._ok(sender_id, cmd, "ERR: search needs query")
+            if not (FOUNDER_MCP / "src" / "blueprint-search.js").exists():
+                return self._ok(sender_id, cmd, f"SEARCH(standalone): plugin not installed for '{arg[:40]}'")
             js = (
                 f"import {{searchProductBlueprints}} from './src/blueprint-search.js';"
                 f"const r=searchProductBlueprints({json.dumps(str(ROOT))},{json.dumps(arg)},{{limit:2,includePostgres:false}});"
@@ -212,6 +237,9 @@ class DeusMeshtasticAgent:
             sp = arg.split(None, 1)
             sic = sp[0] if sp and sp[0].isdigit() else ""
             obj = sp[1] if sic and len(sp) > 1 else arg
+            if not (FOUNDER_MCP / "src" / "spawn-agent.js").exists():
+                sha = hashlib.sha256(f"{sic}:{obj}".encode()).hexdigest()[:8]
+                return self._ok(sender_id, cmd, f"JIT[{sha}] standalone SIC:{sic or 'gen'} ({obj[:36]})")
             js = (
                 f"import {{lookupSicAndCodons,selectLocalModel}} from './src/spawn-agent.js';"
                 f"const s=lookupSicAndCodons({json.dumps(obj)},{json.dumps(sic)});"
@@ -224,12 +252,16 @@ class DeusMeshtasticAgent:
             return self._ok(sender_id, cmd, reply)
 
         if cmd == "apex":
-            # Zero-signal underground lift motor room fault triage & 45-min lone-worker heartbeat
+            # Optional field-controller plugin (standalone fallback when private plugin not installed)
             if arg.lower().startswith("hb"):
                 ts = time.strftime("%H:%MZ", time.gmtime())
                 sha = hashlib.sha256(f"{sender_id}:{ts}".encode()).hexdigest()[:8]
-                return self._ok(sender_id, cmd, f"APEX HB OK {ts} [{sha}] BS7255 45m timer reset")
-            sys.path.insert(0, str(ROOT / "03-Apps/apex-lifts-service-suite"))
+                return self._ok(sender_id, cmd, f"FIELD HB OK {ts} [{sha}] 45m timer reset")
+            plugin_dir = os.environ.get("DEUS_FIELD_PLUGIN_DIR")
+            plugin_path = pathlib.Path(plugin_dir) if plugin_dir else (ROOT / "03-Apps/apex-lifts-service-suite")
+            if not (plugin_path / "engine.py").exists():
+                return self._ok(sender_id, cmd, f"FIELD(standalone): plugin not installed for {arg.upper().strip() or 'CODE'}")
+            sys.path.insert(0, str(plugin_path))
             from engine import CONTROLLER_DATABASE  # type: ignore
 
             code = arg.upper().strip() or "EVENT_004"
@@ -332,6 +364,9 @@ def run_hardware_bridge(serial_dev: Optional[str] = None, tcp_host: Optional[str
         else meshtastic.serial_interface.SerialInterface(devPath=serial_dev)
     )
 
+    # EU_868 LongFast airtime etiquette: ~1.6s per 214B frame. Default 2.0s; override only on private ShortFast/ShortTurbo channels.
+    frame_delay_s = float(os.environ.get("DEUS_MESHTASTIC_FRAME_DELAY_S", "2.0"))
+
     def on_receive(packet, interface):
         decoded = packet.get("decoded") or {}
         if decoded.get("portnum") != "TEXT_MESSAGE_APP":
@@ -343,7 +378,7 @@ def run_hardware_bridge(serial_dev: Optional[str] = None, tcp_host: Optional[str
             interface.sendText(res["text_reply"].decode("utf-8"), destinationId=sender)
         for frame in res.get("binary_frames") or []:
             interface.sendData(frame, destinationId=sender, portNum=256)
-            time.sleep(0.15)
+            time.sleep(frame_delay_s)
 
     pub.subscribe(on_receive, "meshtastic.receive")
     print(f"Deus Meshtastic LoRa Bridge ACTIVE ({tcp_host or serial_dev or 'auto-usb'})")
