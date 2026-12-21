@@ -1,0 +1,4 @@
+# Runtime deps for live radio mode (meshtastic_agent_bridge.py --hardware).
+# The offline proof suite (test_meshtastic_suite.py) needs only the standard library.
+meshtastic>=2.3
+pypubsub>=4.0

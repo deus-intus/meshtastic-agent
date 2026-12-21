@@ -1,0 +1,209 @@
+{
+  "suite": "Deus Intus Meshtastic LoRa Sovereign Proof Suite v2.0 (Deus Pay + 100 Codons)",
+  "timestamp_utc": "2026-12-16T13:28:05Z",
+  "meshtastic_mtu_binary_bytes": 233,
+  "meshtastic_mtu_text_bytes": 200,
+  "cloud_cost_gbp": 0.0,
+  "hardware_attached": false,
+  "transport_tested": "SimulatedLoRaMesh (strict 233B MTU + 25-30% random packet drop + out-of-order + duplicate hops) + Local Model Gateway + Deus Pay + Canonical Codons",
+  "beams": [
+    {
+      "artifact": "top10",
+      "raw_bytes": 2282,
+      "compressed_bytes": 1247,
+      "k_blocks": 7,
+      "frames_sent": 14,
+      "frames_dropped": 4,
+      "effective_drop_pct": 28.6,
+      "frames_used_to_decode": 11,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 22.5,
+        "MediumFast": 6.8,
+        "ShortFast": 2.2,
+        "ShortTurbo": 1.1
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "sdk-kit",
+      "raw_bytes": 3468,
+      "compressed_bytes": 1544,
+      "k_blocks": 8,
+      "frames_sent": 16,
+      "frames_dropped": 2,
+      "effective_drop_pct": 12.5,
+      "frames_used_to_decode": 9,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 25.7,
+        "MediumFast": 7.8,
+        "ShortFast": 2.5,
+        "ShortTurbo": 1.3
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "hook",
+      "raw_bytes": 5992,
+      "compressed_bytes": 2571,
+      "k_blocks": 14,
+      "frames_sent": 28,
+      "frames_dropped": 7,
+      "effective_drop_pct": 25.0,
+      "frames_used_to_decode": 16,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 45.1,
+        "MediumFast": 13.7,
+        "ShortFast": 4.4,
+        "ShortTurbo": 2.2
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "marketplace",
+      "raw_bytes": 11606,
+      "compressed_bytes": 3952,
+      "k_blocks": 21,
+      "frames_sent": 42,
+      "frames_dropped": 18,
+      "effective_drop_pct": 42.9,
+      "frames_used_to_decode": 24,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 67.6,
+        "MediumFast": 20.5,
+        "ShortFast": 6.6,
+        "ShortTurbo": 3.3
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "blueprint-search",
+      "raw_bytes": 10798,
+      "compressed_bytes": 3876,
+      "k_blocks": 20,
+      "frames_sent": 40,
+      "frames_dropped": 12,
+      "effective_drop_pct": 30.0,
+      "frames_used_to_decode": 26,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 64.4,
+        "MediumFast": 19.5,
+        "ShortFast": 6.3,
+        "ShortTurbo": 3.1
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "snap-and-solve",
+      "raw_bytes": 131734,
+      "compressed_bytes": 30420,
+      "k_blocks": 156,
+      "frames_sent": 312,
+      "frames_dropped": 71,
+      "effective_drop_pct": 22.8,
+      "frames_used_to_decode": 171,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 502.0,
+        "MediumFast": 152.4,
+        "ShortFast": 48.8,
+        "ShortTurbo": 24.4
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "deus-pay",
+      "raw_bytes": 45350,
+      "compressed_bytes": 11652,
+      "k_blocks": 60,
+      "frames_sent": 120,
+      "frames_dropped": 30,
+      "effective_drop_pct": 25.0,
+      "frames_used_to_decode": 67,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 193.1,
+        "MediumFast": 58.6,
+        "ShortFast": 18.8,
+        "ShortTurbo": 9.4
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "codons-100",
+      "raw_bytes": 57822,
+      "compressed_bytes": 15700,
+      "k_blocks": 81,
+      "frames_sent": 162,
+      "frames_dropped": 41,
+      "effective_drop_pct": 25.3,
+      "frames_used_to_decode": 86,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 260.7,
+        "MediumFast": 79.2,
+        "ShortFast": 25.4,
+        "ShortTurbo": 12.7
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "pack:mesh-pay-starter",
+      "raw_bytes": 92301,
+      "compressed_bytes": 21476,
+      "k_blocks": 110,
+      "frames_sent": 220,
+      "frames_dropped": 49,
+      "effective_drop_pct": 22.3,
+      "frames_used_to_decode": 116,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 354.0,
+        "MediumFast": 107.5,
+        "ShortFast": 34.4,
+        "ShortTurbo": 17.2
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "pack:mesh-commerce-os",
+      "raw_bytes": 81008,
+      "compressed_bytes": 20068,
+      "k_blocks": 103,
+      "frames_sent": 206,
+      "frames_dropped": 41,
+      "effective_drop_pct": 19.9,
+      "frames_used_to_decode": 107,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 331.5,
+        "MediumFast": 100.6,
+        "ShortFast": 32.2,
+        "ShortTurbo": 16.1
+      },
+      "bit_exact_sha256_verified": true
+    },
+    {
+      "artifact": "pack:offgrid-resilience",
+      "raw_bytes": 10308,
+      "compressed_bytes": 3960,
+      "k_blocks": 21,
+      "frames_sent": 42,
+      "frames_dropped": 11,
+      "effective_drop_pct": 26.2,
+      "frames_used_to_decode": 31,
+      "max_frame_bytes": 214,
+      "airtime_estimates_s": {
+        "LongFast": 67.6,
+        "MediumFast": 20.5,
+        "ShortFast": 6.6,
+        "ShortTurbo": 3.3
+      },
+      "bit_exact_sha256_verified": true
+    }
+  ]
+}
